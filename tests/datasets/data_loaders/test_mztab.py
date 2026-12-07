@@ -864,6 +864,107 @@ class TestMZTabDatasetLoader:
                 df, [], is_casanovo=False, experiment_name=EXPERIMENT_NAME
             )
 
+    # ------------------------------------------------------------------
+    # _validate_joined_precursor_mz / end-to-end misaligned MGF detection
+    # ------------------------------------------------------------------
+
+    def test_validate_joined_precursor_mz_accepts_values_within_tolerance(self):
+        """Matching precursor m/z values within tolerance pass validation."""
+        merged = pl.DataFrame(
+            {
+                "spectrum_id": ["run:0", "run:1"],
+                "precursor_mz": [500.2500, 612.8000],
+                "exp_mass_to_charge": [500.2504, 612.7995],
+            }
+        )
+        MZTabDatasetLoader._validate_joined_precursor_mz(merged)
+
+    def test_validate_joined_precursor_mz_raises_on_mismatch(self):
+        """Precursor m/z disagreement beyond tolerance raises with mismatch details."""
+        merged = pl.DataFrame(
+            {
+                "spectrum_id": ["run:0", "run:1"],
+                "precursor_mz": [500.25, 612.80],
+                "exp_mass_to_charge": [612.80, 500.25],
+            }
+        )
+        with pytest.raises(ValueError, match=r"2/2 \(100\.00%\)"):
+            MZTabDatasetLoader._validate_joined_precursor_mz(merged)
+
+    @pytest.mark.parametrize(
+        "merged",
+        [
+            pl.DataFrame({"spectrum_id": ["run:0"], "precursor_mz": [500.25]}),
+            pl.DataFrame({"spectrum_id": ["run:0"], "exp_mass_to_charge": [500.25]}),
+            pl.DataFrame(
+                {
+                    "spectrum_id": ["run:0", "run:1"],
+                    "precursor_mz": [500.25, float("nan")],
+                    "exp_mass_to_charge": [None, 612.80],
+                }
+            ),
+        ],
+        ids=["missing_exp_mz", "missing_precursor_mz", "no_finite_pairs"],
+    )
+    def test_validate_joined_precursor_mz_skips_when_not_comparable(self, merged):
+        """Missing columns or non-finite pairs do not trigger false failures."""
+        MZTabDatasetLoader._validate_joined_precursor_mz(merged)
+
+    def test_validate_joined_precursor_mz_checks_non_null_rows_and_string_values(self):
+        """String-encoded m/z and null entries still catch misaligned finite rows."""
+        merged = pl.DataFrame(
+            {
+                "spectrum_id": ["run:0", "run:1"],
+                "precursor_mz": [500.25, 612.80],
+                "exp_mass_to_charge": ["null", "700.50"],
+            }
+        )
+        with pytest.raises(ValueError, match=r"1/1 \(100\.00%\)"):
+            MZTabDatasetLoader._validate_joined_precursor_mz(merged)
+
+    def test_load_rejects_regenerated_mgf_with_misaligned_precursor_mz(
+        self, loader, tmp_path
+    ):
+        """Regenerating an MGF in different row order fails instead of silently misjoining."""
+        mztab_path = tmp_path / "casanovo.mztab"
+        mztab_path.write_text(
+            "MTD\tmzTab-version\t1.0.0\n"
+            "MTD\tmzTab-mode\tSummary\n"
+            "MTD\tmzTab-type\tIdentification\n"
+            "MTD\tdescription\ttest\n"
+            "MTD\tms_run[1]-location\tfile://spectra.mgf\n"
+            "MTD\tpsm_search_engine_score[1]\t[MS, MS:1001143, search engine specific score for PSMs, ]\n"
+            "PSH\tsequence\tPSM_ID\taccession\tunique\tdatabase\tdatabase_version\t"
+            "search_engine\tsearch_engine_score[1]\tmodifications\tretention_time\t"
+            "charge\texp_mass_to_charge\tcalc_mass_to_charge\tspectra_ref\tpre\tpost\t"
+            "start\tend\topt_ms_run[1]_proforma\topt_ms_run[1]_aa_scores\n"
+            "PSM\tPEP\t1\tnull\tnull\tnull\tnull\t[MS, MS:1003281, Casanovo, ]\t0.9\t"
+            "null\tnull\t2\t500.2500\t500.2500\tms_run[1]:index=0\tnull\tnull\tnull\tnull\t"
+            "PEP\t0.9,0.8,0.7\n"
+            "PSM\tACG\t2\tnull\tnull\tnull\tnull\t[MS, MS:1003281, Casanovo, ]\t0.8\t"
+            "null\tnull\t2\t612.8000\t612.8000\tms_run[1]:index=1\tnull\tnull\tnull\tnull\t"
+            "ACG\t0.8,0.8,0.8\n",
+            encoding="utf-8",
+        )
+
+        aligned_mgf = tmp_path / "aligned.mgf"
+        aligned_mgf.write_text(
+            "BEGIN IONS\nPEPMASS=500.2501\nCHARGE=2+\n100.0 10.0\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=612.7999\nCHARGE=2+\n200.0 20.0\nEND IONS\n",
+            encoding="utf-8",
+        )
+        dataset = loader.load(data_path=aligned_mgf, predictions_path=mztab_path)
+        assert len(dataset.metadata) == 2
+
+        misaligned_mgf = tmp_path / "misaligned.mgf"
+        misaligned_mgf.write_text(
+            "BEGIN IONS\nPEPMASS=612.7999\nCHARGE=2+\n200.0 20.0\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=500.2501\nCHARGE=2+\n100.0 10.0\nEND IONS\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="disagree on precursor m/z"):
+            loader.load(data_path=misaligned_mgf, predictions_path=mztab_path)
+
 
 class TestMZTabEvaluatePredictions:
     """Tests for finalize_peptide_metadata on mzTab-style frames (parity with InstaNovo)."""
