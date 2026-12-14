@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import logging
 import re
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -18,6 +19,8 @@ from winnow.compat.instanovo import ScoredSequence
 from winnow.datasets.calibration_dataset import CalibrationDataset
 from winnow.datasets.data_loaders import utils as data_utils
 from winnow.datasets.interfaces import DatasetLoader
+
+logger = logging.getLogger(__name__)
 
 
 class InstaNovoDatasetLoader(DatasetLoader):
@@ -348,20 +351,29 @@ class InstaNovoDatasetLoader(DatasetLoader):
         Returns:
             pd.DataFrame: The processed dataframe.
         """
-        # Drop duplicate columns from the input dataset except spectrum_id
-        preds_dataset = preds_dataset.drop(
-            columns=[
-                col
-                for col in preds_dataset.columns
-                if col in input_dataset_columns and col != "spectrum_id"
-            ]
-        )
-
         rename_dict = {
             self.column_mapping["predictions"]: "prediction_untokenised",
             self.column_mapping["predictions_tokenised"]: "prediction",
             self.column_mapping["log_probability"]: "confidence",
         }
+        aliases = data_utils.prediction_column_aliases(
+            preds_dataset.columns,
+            rename_dict.values(),
+            rename_dict,
+            "instanovo",
+            input_dataset_columns,
+        )
+        # Drop duplicate columns from the input dataset except spectrum_id
+        preds_dataset = preds_dataset.drop(
+            columns=[
+                col
+                for col in preds_dataset.columns
+                if col in input_dataset_columns
+                and col != "spectrum_id"
+                and col not in aliases
+            ]
+        )
+
         missing_cols = [
             col for col in rename_dict.keys() if col not in preds_dataset.columns
         ]
@@ -371,7 +383,8 @@ class InstaNovoDatasetLoader(DatasetLoader):
                 f"If you are using an older InstaNovo version, set column_mapping in "
                 f"the data_loader config to match the CSV headers."
             )
-        preds_dataset.rename(rename_dict, axis=1, inplace=True)
+
+        preds_dataset.rename(columns={**aliases, **rename_dict}, inplace=True)
 
         preds_dataset["confidence"] = preds_dataset["confidence"].apply(np.exp)
 

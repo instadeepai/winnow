@@ -169,6 +169,21 @@ class TestPrimeNovoDatasetLoader:
         assert result["spectrum_id"].to_list() == ["spectra:t1"]
         assert "score" not in result.columns
 
+    def test_process_predictions_preserves_native_confidence(
+        self, loader: PrimeNovoDatasetLoader
+    ) -> None:
+        predictions = pl.DataFrame(
+            {
+                "label": ["42"],
+                "prediction": ["PEPTIDE"],
+                "score": [0.8],
+                "confidence": [0.3],
+            }
+        )
+        result = loader._process_predictions(predictions, [], "spectra")
+        assert result["confidence"].to_list() == [0.8]
+        assert result["confidence_primenovo"].to_list() == [0.3]
+
     def test_process_predictions_preserves_l_in_prediction_untokenised(self, loader):
         preds = pl.DataFrame(
             {

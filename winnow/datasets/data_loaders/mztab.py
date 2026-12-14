@@ -405,6 +405,20 @@ class MZTabDatasetLoader(DatasetLoader):
         self._require_column(predictions, "predictions", predictions_col)
         self._require_column(predictions, "confidence", confidence_col)
 
+        derived = {"prediction_untokenised", "confidence", "token_scores"}
+        sources = {
+            name
+            for name in (predictions_col, confidence_col, token_scores_col)
+            if name is not None
+        }
+        aliases = data_utils.prediction_column_aliases(
+            predictions.columns,
+            derived | {"prediction"},
+            sources,
+            "mztab",
+            spectrum_data_columns,
+        )
+        predictions = predictions.rename(aliases)
         predictions = self._parse_spectra_ref(predictions, experiment_name)
 
         columns_to_add = [
@@ -434,7 +448,7 @@ class MZTabDatasetLoader(DatasetLoader):
             drop_cols.add(token_scores_col)
 
         predictions = predictions.with_columns(columns_to_add).drop(
-            [c for c in drop_cols if c in predictions.columns]
+            [c for c in drop_cols - derived if c in predictions.columns]
         )
 
         if is_casanovo:

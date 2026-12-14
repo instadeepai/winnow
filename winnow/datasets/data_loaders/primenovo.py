@@ -428,9 +428,16 @@ class PrimeNovoDatasetLoader(DatasetLoader):
             )
             predictions = predictions.filter(~bad_mask)
 
-        predictions = predictions.rename({"score": "confidence"}).with_columns(
-            pl.col("prediction").alias("prediction_untokenised")
+        aliases = data_utils.prediction_column_aliases(
+            predictions.columns,
+            ("confidence", "prediction_untokenised"),
+            ("score", "prediction"),
+            "primenovo",
+            spectrum_data_columns,
         )
+        predictions = predictions.rename(
+            {**aliases, "score": "confidence"}
+        ).with_columns(pl.col("prediction").alias("prediction_untokenised"))
 
         spectrum_columns = set(spectrum_data_columns)
         return predictions.drop(
