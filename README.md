@@ -202,18 +202,19 @@ Don't forget to give the project a star! Thanks again! :star:
 
 ## BibTeX entry and citation information
 
-If you use Winnow in your research, please cite the following preprint:
+If you use Winnow in your research, please cite the [Nature Communications article](https://doi.org/10.1038/s41467-026-80056-z).
 
 ```bibtex
-@article{mabona2025novopeptidesequencingrescoring,
-     title={De novo peptide sequencing rescoring and FDR estimation with Winnow},
-     author={Amandla Mabona and Jemma Daniel and Henrik Servais Janssen Knudsen
-     and Rachel Catzel and Kevin Michael Eloff and Erwin M. Schoof and Nicolas Lopez
-     Carranza and Timothy P. Jenkins and Jeroen Van Goey and Konstantinos Kalogeropoulos},
-      year={2025},
-      eprint={2509.24952},
-      archivePrefix={arXiv},
-      primaryClass={q-bio.QM},
-      url={https://arxiv.org/abs/2509.24952},
+@article{daniel2026winnow,
+    title = {De novo peptide sequencing rescoring and false discovery rate estimation with {Winnow}},
+    author = {Daniel, Jemma and Mabona, Amandla and Knudsen, Henrik Servais Janssen
+      and Catzel, Rachel and Eloff, Kevin Michael and Schoof, Erwin M.
+      and Lopez Carranza, Nicolas and Jenkins, Timothy P. and Van Goey, Jeroen
+      and Kalogeropoulos, Konstantinos},
+    journal = {Nature Communications},
+    year = {2026},
+    month = dec,
+    doi = {10.1038/s41467-026-80056-z},
+    url = {https://doi.org/10.1038/s41467-026-80056-z}
 }
 ```
