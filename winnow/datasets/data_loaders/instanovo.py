@@ -351,20 +351,29 @@ class InstaNovoDatasetLoader(DatasetLoader):
         Returns:
             pd.DataFrame: The processed dataframe.
         """
-        # Drop duplicate columns from the input dataset except spectrum_id
-        preds_dataset = preds_dataset.drop(
-            columns=[
-                col
-                for col in preds_dataset.columns
-                if col in input_dataset_columns and col != "spectrum_id"
-            ]
-        )
-
         rename_dict = {
             self.column_mapping["predictions"]: "prediction_untokenised",
             self.column_mapping["predictions_tokenised"]: "prediction",
             self.column_mapping["log_probability"]: "confidence",
         }
+        aliases = data_utils.prediction_column_aliases(
+            preds_dataset.columns,
+            rename_dict.values(),
+            rename_dict,
+            "instanovo",
+            input_dataset_columns,
+        )
+        # Drop duplicate columns from the input dataset except spectrum_id
+        preds_dataset = preds_dataset.drop(
+            columns=[
+                col
+                for col in preds_dataset.columns
+                if col in input_dataset_columns
+                and col != "spectrum_id"
+                and col not in aliases
+            ]
+        )
+
         missing_cols = [
             col for col in rename_dict.keys() if col not in preds_dataset.columns
         ]
@@ -375,29 +384,7 @@ class InstaNovoDatasetLoader(DatasetLoader):
                 f"the data_loader config to match the CSV headers."
             )
 
-        # A predictions file may already hold a column named like one of the
-        # rename targets; recent InstaNovo writes its own `confidence`. Renaming
-        # onto it would leave two columns of that name, and indexing the name
-        # afterwards yields a DataFrame rather than a Series -- the next boolean
-        # combine then fails with "cannot reindex on an axis with duplicate
-        # labels". The value derived here is the one the loader goes on to use,
-        # so the incoming column is the one that gives way. A column that is
-        # itself being renamed is left alone.
-        shadowed = [
-            target
-            for target in rename_dict.values()
-            if target in preds_dataset.columns and target not in rename_dict
-        ]
-        if shadowed:
-            logger.warning(
-                "Dropping column(s) %s from the predictions: Winnow derives its own "
-                "from %s.",
-                ", ".join(sorted(shadowed)),
-                ", ".join(sorted(rename_dict.keys())),
-            )
-            preds_dataset = preds_dataset.drop(columns=shadowed)
-
-        preds_dataset.rename(rename_dict, axis=1, inplace=True)
+        preds_dataset.rename(columns={**aliases, **rename_dict}, inplace=True)
 
         preds_dataset["confidence"] = preds_dataset["confidence"].apply(np.exp)
 

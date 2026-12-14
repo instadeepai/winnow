@@ -588,6 +588,8 @@ Winnow represents PTMs using the UNIMOD format internally, so all residue masses
 
 Each data format has a dedicated loader configuration in `configs/data_loader/`:
 
+When a predictions file already contains a column that Winnow derives from a different input column, Winnow keeps the original under a format-specific name such as `confidence_instanovo`, `confidence_primenovo` or `confidence_mztab`. The derived column keeps its canonical name. An input that already uses the suffixed name raises an error.
+
 **InstaNovo** (`configs/data_loader/instanovo.yaml`):
 
 ```yaml

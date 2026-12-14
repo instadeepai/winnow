@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Tuple, Union
 
@@ -25,6 +27,47 @@ if TYPE_CHECKING:
     from matchms import Spectrum
 
 DataFrameT = Union[pd.DataFrame, pl.DataFrame]
+logger = logging.getLogger(__name__)
+
+
+def prediction_column_aliases(
+    columns: Iterable[str],
+    targets: Iterable[str],
+    source_columns: Iterable[str],
+    loader_name: str,
+    spectrum_columns: Iterable[str],
+) -> dict[str, str]:
+    """Keep incoming values that would be overwritten by canonical prediction columns.
+
+    Args:
+        columns: Column names in the prediction table.
+        targets: Canonical names created by the loader.
+        source_columns: Inputs the loader reads to create the canonical columns.
+        loader_name: Suffix identifying the input format.
+        spectrum_columns: Names already in use in the separate spectrum table.
+
+    Returns:
+        Mapping of incoming column names to their format-specific aliases.
+
+    Raises:
+        ValueError: If an alias would collide with another input column.
+    """
+    columns = set(columns)
+    occupied = columns | set(spectrum_columns)
+    aliases = {
+        name: f"{name}_{loader_name}"
+        for name in sorted((columns & set(targets)) - set(source_columns))
+    }
+    for alias in aliases.values():
+        if alias in occupied:
+            raise ValueError(
+                f"Cannot preserve prediction column: {alias!r} already exists."
+            )
+    if aliases:
+        logger.warning(
+            "Preserving incoming prediction columns as %s.", ", ".join(aliases.values())
+        )
+    return aliases
 
 
 def df_from_matchms(spectra: list[Spectrum]) -> pl.DataFrame:

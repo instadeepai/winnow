@@ -21,6 +21,32 @@ RESIDUE_MASSES = {
 REMAPPING = {"M[Oxidation]": "M[UniMod:35]"}
 
 
+def test_prediction_aliases_warn_once_for_all_conflicts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    aliases = data_utils.prediction_column_aliases(
+        ["prediction", "raw_prediction", "confidence", "token_scores"],
+        ["prediction", "confidence", "token_scores"],
+        ["raw_prediction", "token_scores"],
+        "test",
+        [],
+    )
+    assert aliases == {"confidence": "confidence_test", "prediction": "prediction_test"}
+    assert len(caplog.records) == 1
+    assert all(alias in caplog.text for alias in aliases.values())
+
+
+@pytest.mark.parametrize("in_spectra", [False, True])
+def test_prediction_aliases_reject_an_existing_suffixed_name(in_spectra: bool) -> None:
+    columns = ["confidence", "score"]
+    spectra: list[str] = []
+    (spectra if in_spectra else columns).append("confidence_test")
+    with pytest.raises(ValueError, match="confidence_test"):
+        data_utils.prediction_column_aliases(
+            columns, ["confidence"], ["score"], "test", spectra
+        )
+
+
 @pytest.fixture()
 def metrics() -> Metrics:
     return Metrics(

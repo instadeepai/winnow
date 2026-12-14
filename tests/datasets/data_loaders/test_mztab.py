@@ -419,6 +419,31 @@ class TestMZTabDatasetLoader:
         )
         assert result["index"].to_list() == [7, 42]  # sorted by index ASC
 
+    def test_process_predictions_preserves_native_confidence(
+        self, db_loader: MZTabDatasetLoader, minimal_predictions_df: pl.DataFrame
+    ) -> None:
+        predictions = minimal_predictions_df.with_columns(
+            pl.lit(0.4).alias("confidence")
+        )
+        result = db_loader._process_predictions(
+            predictions, [], is_casanovo=False, experiment_name=EXPERIMENT_NAME
+        )
+        assert result["confidence"].to_list() == [0.9, 0.7]
+        assert result["confidence_mztab"].to_list() == [0.4, 0.4]
+
+    def test_process_predictions_keeps_confidence_mapped_to_itself(
+        self, db_loader: MZTabDatasetLoader, minimal_predictions_df: pl.DataFrame
+    ) -> None:
+        db_loader.column_mapping["confidence"] = "confidence"
+        predictions = minimal_predictions_df.rename(
+            {"search_engine_score[1]": "confidence"}
+        )
+        result = db_loader._process_predictions(
+            predictions, [], is_casanovo=False, experiment_name=EXPERIMENT_NAME
+        )
+        assert result["confidence"].to_list() == [0.9, 0.7]
+        assert "confidence_mztab" not in result.columns
+
     def test_process_predictions_preserves_modification_names_in_untokenised(
         self, db_loader
     ):
