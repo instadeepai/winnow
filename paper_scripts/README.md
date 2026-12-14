@@ -1,6 +1,6 @@
 # Reproducing Winnow paper results and plots
 
-This folder contains the analysis scripts used in the Winnow paper ([arXiv:2509.24952](https://arxiv.org/abs/2509.24952)).
+This folder contains the analysis scripts for the [Winnow paper in Nature Communications](https://doi.org/10.1038/s41467-026-80056-z).
 Together with [`Makefile.paper`](../Makefile.paper) in the repository root, they let a reviewer regenerate the reported figures and summary tables from public artefacts.
 
 ## 1. Setup
