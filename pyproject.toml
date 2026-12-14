@@ -5,7 +5,7 @@ description = "Score calibration and false discovery estimation for de novo pept
 keywords = ["proteomics","mass spectrometry", "de novo peptide sequencing", "false discovery rate",
             "false discovery estimation", "peptide filtering"]
 readme = "README.md"
-version = "2.0.0"
+version = "2.1.1"
 requires-python = ">=3.10,<3.14"
 license = "Apache-2.0"
 classifiers = [
@@ -18,7 +18,7 @@ dependencies = [
     "typer>=0.15.2",
     "instanovo>=1.1.4",
     "huggingface-hub>=0.35.3",
-    "hydra-core>=1.3.2",
+    "hydra-core>=1.3.7",
     "matchms>=0.31.0",
     "scikit-learn>=1.3.0",
     "matplotlib>=3.7.0",
@@ -65,6 +65,24 @@ notebook = [
     "seaborn>=0.13.2",
     "tqdm>=4.67.1",
 ]
+# Paper reproduction extras (not published as package extras).
+# NovoBoard requires Python >=3.12 (paper-recompute-tool-runtime).
+paper = [
+    "glissade",
+    "novoboard ; python_version >= '3.12'",
+    "matplotlib-venn>=1.1.1",
+    "shap>=0.44.0",
+    "xgboost>=3.2.0",
+]
+
+[tool.uv]
+# Earlier certifi and uv releases trust the compromised eMudhra emSign CA intermediates.
+required-version = ">=0.13.4"
+constraint-dependencies = ["certifi>=2026.10.19"]
+
+[tool.uv.sources]
+glissade = { git = "https://github.com/JemmaLDaniel/glissade.git", rev = "7c723a2af4a88fda84a6bd4f223b351179bd36da" }
+novoboard = { git = "https://github.com/JemmaLDaniel/NovoBoard.git", rev = "a9faab3ef1af06987599c2f01e6ba96072c80172" }
 
 [project.scripts]
 winnow='winnow.scripts.main:app'
