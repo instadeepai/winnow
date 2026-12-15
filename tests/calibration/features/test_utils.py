@@ -6,8 +6,10 @@ import pandas as pd
 from typing import Optional
 from unittest.mock import patch
 
+from winnow.calibration.features.constants import DEFAULT_KOINA_SERVER_URL
 from winnow.calibration.features.utils import (
     IonMatchResult,
+    build_koina_client,
     IonIdentificationResult,
     find_matching_ions,
     compute_ion_identifications,
@@ -25,6 +27,7 @@ from winnow.calibration.features.utils import (
 )
 from winnow.calibration.features.fragment_match import FragmentMatchFeatures
 from winnow.calibration.features.chimeric import ChimericFeatures
+from winnow.calibration.features.retention_time import RetentionTimeFeature
 from winnow.datasets.calibration_dataset import CalibrationDataset
 
 
@@ -680,9 +683,7 @@ class TestModelInputHelpers:
             index=[0],
         )
 
-        with patch(
-            "winnow.calibration.features.fragment_match.koinapy.Koina"
-        ) as mock_koina:
+        with patch("winnow.calibration.features.utils.koinapy.Koina") as mock_koina:
             mock_model = mock_koina.return_value
             mock_model.model_inputs = [
                 "peptide_sequences",
@@ -728,9 +729,7 @@ class TestModelInputHelpers:
             index=[0, 1],
         )
 
-        with patch(
-            "winnow.calibration.features.fragment_match.koinapy.Koina"
-        ) as mock_koina:
+        with patch("winnow.calibration.features.utils.koinapy.Koina") as mock_koina:
             mock_model = mock_koina.return_value
             mock_model.model_inputs = [
                 "peptide_sequences",
@@ -1186,3 +1185,85 @@ def test_predict_in_single_batches_handles_a_model_with_no_batchsize():
     model = _NoBatchSize()
     predict_in_single_batches(model, _peptides(7))
     assert model.calls == [7]
+
+
+def _build_koina_feature(feature_class, **kwargs):
+    """Construct a Koina-backed feature, supplying whichever arguments it requires."""
+    if feature_class is RetentionTimeFeature:
+        return feature_class(**kwargs)
+    return feature_class(mz_tolerance=0.02, mz_tolerance_unit="da", **kwargs)
+
+
+KOINA_FEATURES = [FragmentMatchFeatures, ChimericFeatures, RetentionTimeFeature]
+
+
+class TestKoinaClient:
+    """Test the single place Koina clients are built.
+
+    Every Koina-backed feature goes through `build_koina_client`, so the public
+    fallback and the SSL handling are asserted here once rather than per feature.
+    """
+
+    def test_default_is_the_public_endpoint(self):
+        """The fallback used when no server is configured is the public endpoint."""
+        assert DEFAULT_KOINA_SERVER_URL == "koina.wilhelmlab.org:443"
+
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
+    def test_no_server_uses_the_public_endpoint(self, mock_koina):
+        """With no server configured the client is built against the public one."""
+        build_koina_client("Prosit_2019_irt")
+
+        mock_koina.assert_called_once_with(
+            "Prosit_2019_irt", server_url=DEFAULT_KOINA_SERVER_URL, ssl=True
+        )
+
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
+    def test_self_hosted_server_is_used_without_tls(self, mock_koina):
+        """A self-hosted Triton serves gRPC without TLS, so both settings travel."""
+        build_koina_client("Prosit_2019_irt", "localhost:8500", False)
+
+        mock_koina.assert_called_once_with(
+            "Prosit_2019_irt", server_url="localhost:8500", ssl=False
+        )
+
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
+    def test_empty_server_falls_back_to_the_public_endpoint(self, mock_koina):
+        """An empty string is treated as unset rather than as a server named ""."""
+        build_koina_client("Prosit_2019_irt", "", True)
+
+        mock_koina.assert_called_once_with(
+            "Prosit_2019_irt", server_url=DEFAULT_KOINA_SERVER_URL, ssl=True
+        )
+
+
+class TestKoinaServerSettings:
+    """Test that the three Koina-backed features carry the server settings."""
+
+    @pytest.mark.parametrize("feature_class", KOINA_FEATURES)
+    def test_server_is_unset_by_default(self, feature_class):
+        """Without configuration a feature carries no server, so the public one is used."""
+        feature = _build_koina_feature(feature_class)
+
+        assert feature.koina_server_url is None
+        assert feature.koina_ssl is True
+
+    @pytest.mark.parametrize("feature_class", KOINA_FEATURES)
+    def test_self_hosted_server_is_stored(self, feature_class):
+        """A self-hosted server and its TLS setting are kept for the Koina client."""
+        feature = _build_koina_feature(
+            feature_class, koina_server_url="localhost:8500", koina_ssl=False
+        )
+
+        assert feature.koina_server_url == "localhost:8500"
+        assert feature.koina_ssl is False
+
+    @pytest.mark.parametrize("feature_class", KOINA_FEATURES)
+    def test_server_can_be_overridden_after_construction(self, feature_class):
+        """Features restored from a checkpoint are retargeted by assignment."""
+        feature = _build_koina_feature(feature_class)
+
+        feature.koina_server_url = "localhost:8500"
+        feature.koina_ssl = False
+
+        assert feature.koina_server_url == "localhost:8500"
+        assert feature.koina_ssl is False

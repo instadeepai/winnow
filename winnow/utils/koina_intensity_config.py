@@ -10,12 +10,18 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import typer
 
+from winnow.calibration.features.constants import DEFAULT_KOINA_SERVER_URL
 from winnow.utils.hydra_overrides import hydra_override_keys
 
 KOINA_RUNTIME_CONFIG_KEYS = frozenset(
     {
         "model_input_constants",
         "model_input_columns",
+        # Where Koina is reached is a property of the machine running winnow, not
+        # of the model: a checkpoint trained against a self-hosted server must not
+        # send a later user's peptides there, nor the reverse.
+        "koina_server_url",
+        "koina_ssl",
     }
 )
 
@@ -214,6 +220,32 @@ def format_resolved_koina_setting(
     return f"{key}=unset"
 
 
+def format_resolved_koina_server_setting(key: str, value: Any) -> str:
+    """``key=value`` fragment for a resolved Koina server setting."""
+    if value is None:
+        return f"{key}=unset"
+    if isinstance(value, str):
+        return f"{key}={value!r}"
+    return f"{key}={value}"
+
+
+def log_resolved_koina_server_config(calibrator: Any, logger: Any) -> None:
+    """Log where Koina requests are sent, once, for the first feature that calls it."""
+    for feature in calibrator.feature_dict.values():
+        if not (hasattr(feature, "koina_server_url") and hasattr(feature, "koina_ssl")):
+            continue
+        settings = ", ".join(
+            [
+                format_resolved_koina_server_setting(
+                    "server_url", feature.koina_server_url or DEFAULT_KOINA_SERVER_URL
+                ),
+                format_resolved_koina_server_setting("ssl", feature.koina_ssl),
+            ]
+        )
+        logger.info("Koina server settings: %s", settings)
+        return
+
+
 def log_resolved_koina_intensity_config(calibrator: Any, logger: Any) -> None:
     """Log how CE/frag inputs are resolved on intensity-based features."""
     for feature in calibrator.feature_dict.values():
@@ -240,9 +272,33 @@ def apply_koina_intensity_config(
     logger: Any,
     hydra_overrides: Optional[List[str]] = None,
 ) -> None:
-    """Apply CE/frag and residue-exclusion overrides from predict config."""
+    """Apply the runtime Koina settings from a command's config to a calibrator.
+
+    Applied unconditionally, both runtime-only and so absent from the checkpoint:
+    where Koina is reached (`server_url`, `ssl`) and how intensity models are fed
+    (collision energy and fragmentation type, as constants or as columns). Each is
+    applied to the features restored from the checkpoint and then logged as resolved.
+
+    Applied only when named in `hydra_overrides`: the Koina model names and the
+    unsupported-residue exclusion list. A saved calibrator carries the model and the
+    exclusion list it was fitted with, so replacing either from the shipped default
+    would silently change results for anyone who trained against something else.
+
+    Args:
+        calibrator: The calibrator whose restored features are retargeted.
+        koina_cfg: The command's `koina` config block, or None to apply nothing.
+        logger: Where the resolved settings are reported.
+        hydra_overrides: The command line's overrides, used to tell an explicitly
+            requested model name or exclusion list from a config default.
+    """
     if koina_cfg is None:
         return
+
+    calibrator.apply_koina_server_overrides(
+        server_url=koina_cfg.get("server_url"),
+        ssl=koina_cfg.get("ssl"),
+    )
+    log_resolved_koina_server_config(calibrator, logger)
 
     constants, columns = parse_koina_intensity_config(koina_cfg)
     calibrator.apply_koina_model_input_overrides(

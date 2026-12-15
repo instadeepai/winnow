@@ -160,7 +160,7 @@ class TestFragmentMatchFeatures:
     # Compute Method
     # ------------------------------------------------------------------
 
-    @patch("winnow.calibration.features.fragment_match.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     @patch("winnow.calibration.features.fragment_match.compute_ion_identifications")
     def test_compute_with_mock(
         self,
@@ -321,9 +321,7 @@ class TestFragmentMatchFeatures:
         dataset = CalibrationDataset(metadata=metadata, predictions=None)
 
         # Run compute with mocked Prosit model
-        with patch(
-            "winnow.calibration.features.fragment_match.koinapy.Koina"
-        ) as mock_koina:
+        with patch("winnow.calibration.features.utils.koinapy.Koina") as mock_koina:
             mock_model = mock_koina.return_value
             mock_model.model_inputs = [
                 "peptide_sequences",
@@ -347,7 +345,7 @@ class TestFragmentMatchFeatures:
     # learn_from_missing Behaviour
     # ------------------------------------------------------------------
 
-    @patch("winnow.calibration.features.fragment_match.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_learn_from_missing_false_drops_invalid_rows_and_warns(self, mock_koina):
         """learn_from_missing=False: invalid rows are removed and a warning is emitted."""
         feature = FragmentMatchFeatures(
@@ -389,7 +387,7 @@ class TestFragmentMatchFeatures:
         assert "ion_matches" in dataset.metadata.columns
         assert "ion_match_intensity" in dataset.metadata.columns
 
-    @patch("winnow.calibration.features.fragment_match.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_learn_from_missing_false_no_warning_when_all_valid(self, mock_koina):
         """learn_from_missing=False: no warning when all entries are valid."""
         feature = FragmentMatchFeatures(
@@ -429,7 +427,7 @@ class TestFragmentMatchFeatures:
         assert len(dataset.metadata) == 2
         assert "ion_matches" in dataset.metadata.columns
 
-    @patch("winnow.calibration.features.fragment_match.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_learn_from_missing_true_retains_invalid_rows_with_zero_features(
         self, mock_koina
     ):

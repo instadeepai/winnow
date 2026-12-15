@@ -6,10 +6,12 @@ from safetensors.torch import save_file, load_file
 import pandas as pd
 import numpy as np
 import warnings
-import koinapy
 
 from winnow.calibration.features.base import CalibrationFeatures, FeatureDependency
-from winnow.calibration.features.utils import predict_in_single_batches
+from winnow.calibration.features.utils import (
+    build_koina_client,
+    predict_in_single_batches,
+)
 from winnow.datasets.calibration_dataset import CalibrationDataset
 from winnow.utils.peptide import as_token_list, tokens_to_proforma
 
@@ -32,6 +34,8 @@ class RetentionTimeFeature(CalibrationFeatures):
         irt_model_name: str = "Prosit_2019_irt",
         max_peptide_length: int = 30,
         unsupported_residues: Optional[List[str]] = None,
+        koina_server_url: Optional[str] = None,
+        koina_ssl: bool = True,
     ) -> None:
         """Initialize RetentionTimeFeature.
 
@@ -54,6 +58,12 @@ class RetentionTimeFeature(CalibrationFeatures):
             unsupported_residues (List[str]): Residues unsupported by the configured Koina iRT
                 model, in ProForma format. Predictions containing any of these residues are
                 excluded from model input and treated as missing. Defaults to an empty list.
+            koina_server_url (Optional[str]): A self-hosted Koina endpoint as
+                ``host:port``. Defaults to None, which sends requests to the public
+                endpoint. Runtime-only: it is not saved in the checkpoint.
+            koina_ssl (bool): Whether to reach that endpoint over TLS. The public
+                endpoint requires it; a self-hosted Triton usually serves gRPC
+                without it. Defaults to True. Runtime-only, as above.
         """
         self.train_fraction = train_fraction
         self.min_train_points = min_train_points
@@ -64,6 +74,8 @@ class RetentionTimeFeature(CalibrationFeatures):
         )
         self.irt_model_name = irt_model_name
         self.max_peptide_length = max_peptide_length
+        self.koina_server_url = koina_server_url
+        self.koina_ssl = koina_ssl
         self.irt_predictors: Dict[str, LinearRegression] = {}
         self._loaded_experiment_names: Set[str] = set()
         self._skipped_experiments: List[str] = []
@@ -258,7 +270,9 @@ class RetentionTimeFeature(CalibrationFeatures):
             [tokens_to_proforma(peptide) for peptide in all_train["prediction"]]
         )
 
-        koina_model = koinapy.Koina(self.irt_model_name)
+        koina_model = build_koina_client(
+            self.irt_model_name, self.koina_server_url, self.koina_ssl
+        )
         irt_predictions = predict_in_single_batches(koina_model, inputs)
         all_irt = irt_predictions["irt"].values
 
@@ -314,7 +328,9 @@ class RetentionTimeFeature(CalibrationFeatures):
         )
         inputs.index = valid_irt_input.metadata["spectrum_id"]
 
-        koina_model = koinapy.Koina(self.irt_model_name)
+        koina_model = build_koina_client(
+            self.irt_model_name, self.koina_server_url, self.koina_ssl
+        )
         predictions = predict_in_single_batches(koina_model, inputs)
         predictions["spectrum_id"] = predictions.index
 
@@ -536,3 +552,7 @@ class RetentionTimeFeature(CalibrationFeatures):
         if "min_train_points" not in self.__dict__:
             self.min_train_points = 10
             warnings.warn("min_train_points not found in state, setting to 10")
+        # A state pickled before Koina was configurable names no server, and the
+        # public endpoint is what such a feature was scored against.
+        self.__dict__.setdefault("koina_server_url", None)
+        self.__dict__.setdefault("koina_ssl", True)
