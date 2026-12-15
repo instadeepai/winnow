@@ -196,7 +196,7 @@ class TestChimericFeatures:
         ):
             chimeric_features.compute(dataset)
 
-    @patch("winnow.calibration.features.chimeric.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     @patch("winnow.calibration.features.chimeric.compute_ion_identifications")
     def test_compute_preprocessing_pipeline(
         self,
@@ -340,7 +340,7 @@ class TestChimericFeatures:
         dataset = CalibrationDataset(metadata=metadata, predictions=predictions)
 
         # Run compute with mocked Koina model
-        with patch("winnow.calibration.features.chimeric.koinapy.Koina") as mock_koina:
+        with patch("winnow.calibration.features.utils.koinapy.Koina") as mock_koina:
             mock_model = mock_koina.return_value
             mock_model.model_inputs = [
                 "peptide_sequences",
@@ -364,7 +364,7 @@ class TestChimericFeatures:
     # learn_from_missing Behaviour
     # ------------------------------------------------------------------
 
-    @patch("winnow.calibration.features.chimeric.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_learn_from_missing_false_drops_entries_without_runnerup_and_warns(
         self, mock_koina
     ):

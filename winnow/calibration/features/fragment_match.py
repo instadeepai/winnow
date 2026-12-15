@@ -2,11 +2,11 @@ from typing import List, Optional, Dict, Any
 import warnings
 import pandas as pd
 import numpy as np
-import koinapy
 
 from winnow.calibration.features.base import CalibrationFeatures, FeatureDependency
 from winnow.datasets.calibration_dataset import CalibrationDataset
 from winnow.calibration.features.utils import (
+    build_koina_client,
     validate_model_input_params,
     resolve_model_inputs,
     predict_in_single_batches,
@@ -38,6 +38,8 @@ class FragmentMatchFeatures(CalibrationFeatures):
         unsupported_residues: Optional[List[str]] = None,
         model_input_constants: Optional[Dict[str, Any]] = None,
         model_input_columns: Optional[Dict[str, str]] = None,
+        koina_server_url: Optional[str] = None,
+        koina_ssl: bool = True,
     ) -> None:
         """Initialize FragmentMatchFeatures.
 
@@ -67,6 +69,14 @@ class FragmentMatchFeatures(CalibrationFeatures):
                 metadata column name that provides per-row values
                 (e.g. {"collision_energies": "nce_col"}). Defaults to None.
 
+            koina_server_url (Optional[str]): URL of the Koina inference server
+                (e.g. "localhost:8500" for a self-hosted instance). When None, the
+                public endpoint at koina.wilhelmlab.org:443 is used. Defaults to None.
+                Runtime-only: it is not saved in the checkpoint.
+            koina_ssl (bool): Whether to use SSL when talking to the Koina server. Set
+                to False for a self-hosted server, which Triton serves without TLS.
+                Defaults to True. Runtime-only, as above.
+
         Raises:
             ValueError: If ``mz_tolerance`` is not numeric, ``mz_tolerance_unit`` is invalid,
                 or the same key appears in both model_input_constants and model_input_columns.
@@ -84,6 +94,8 @@ class FragmentMatchFeatures(CalibrationFeatures):
         self.max_peptide_length = max_peptide_length
         self.model_input_constants = model_input_constants
         self.model_input_columns = model_input_columns
+        self.koina_server_url = koina_server_url
+        self.koina_ssl = koina_ssl
 
     @property
     def dependencies(self) -> List[FeatureDependency]:
@@ -254,7 +266,9 @@ class FragmentMatchFeatures(CalibrationFeatures):
         inputs["precursor_charges"] = np.array(valid_input.metadata["precursor_charge"])
         inputs.index = valid_input.metadata["spectrum_id"]
 
-        model = koinapy.Koina(self.intensity_model_name)
+        model = build_koina_client(
+            self.intensity_model_name, self.koina_server_url, self.koina_ssl
+        )
 
         # Append any additional input columns required by the model
         inputs = resolve_model_inputs(

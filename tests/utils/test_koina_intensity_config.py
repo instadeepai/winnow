@@ -35,10 +35,14 @@ def test_strip_runtime_keys_from_feature_config():
         "mz_tolerance": 0.02,
         "model_input_constants": {"collision_energies": 27},
         "model_input_columns": {"fragmentation_types": "frag_type"},
+        "koina_server_url": "localhost:8500",
+        "koina_ssl": False,
     }
     stripped = strip_runtime_keys_from_feature_config(cfg)
     assert "model_input_constants" not in stripped
     assert "model_input_columns" not in stripped
+    assert "koina_server_url" not in stripped
+    assert "koina_ssl" not in stripped
     assert stripped["mz_tolerance"] == 0.02
 
 
@@ -82,6 +86,21 @@ class _Calibrator:
 
     def apply_koina_model_input_overrides(self, **_kwargs):
         pass
+
+    def apply_koina_server_overrides(self, server_url=None, ssl=None):
+        # Mirrors ProbabilityCalibrator: features lacking both attributes are
+        # skipped, and None leaves the feature's current value alone.
+        if server_url is None and ssl is None:
+            return
+        for feature in self.feature_dict.values():
+            if not (
+                hasattr(feature, "koina_server_url") and hasattr(feature, "koina_ssl")
+            ):
+                continue
+            if server_url is not None:
+                feature.koina_server_url = server_url
+            if ssl is not None:
+                feature.koina_ssl = ssl
 
     def apply_koina_model_name_overrides(self, intensity_model=None, irt_model=None):
         wanted = {
