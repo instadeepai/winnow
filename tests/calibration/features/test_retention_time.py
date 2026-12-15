@@ -71,7 +71,7 @@ class TestRetentionTimeFeature:
         assert isinstance(feature.irt_predictors, dict)
         assert len(feature.irt_predictors) == 0
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_global_fallback(
         self, mock_koina, retention_time_feature, sample_dataset_with_rt
     ):
@@ -92,7 +92,7 @@ class TestRetentionTimeFeature:
         assert len(retention_time_feature.irt_predictors) == 1
         mock_model_instance.predict.assert_called_once()
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_per_experiment(self, mock_koina):
         """Test prepare fits separate regressors for each experiment."""
         mock_model_instance = Mock()
@@ -121,7 +121,7 @@ class TestRetentionTimeFeature:
         assert "__global__" not in feature.irt_predictors
         assert len(feature.irt_predictors) == 2
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_compute_handles_non_string_experiment_name(self, mock_koina):
         """Test per-experiment iRT computation with non-string experiment_name values."""
         mock_model_instance = Mock()
@@ -154,7 +154,7 @@ class TestRetentionTimeFeature:
         assert dataset.metadata["irt_error"].notna().all()
         assert dataset.metadata["predicted iRT"].notna().all()
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_skips_preloaded_experiments(self, mock_koina, tmp_path):
         """Test that prepare skips experiments loaded via load_regressors."""
         mock_model_instance = Mock()
@@ -201,7 +201,7 @@ class TestRetentionTimeFeature:
             [35.1, 20.7],
         )
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_refits_regressors_if_not_loaded_from_checkpoint(self, mock_koina):
         """Test that prepare refits regressors when the same experiment is seen again."""
         mock_model_instance = Mock()
@@ -242,7 +242,7 @@ class TestRetentionTimeFeature:
         assert reg_after_b is not reg_after_a
         assert reg_after_b.coef_[0] != coef_a
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_skips_on_insufficient_data(self, mock_koina):
         """Test that prepare skips experiments when min_train_points is not met."""
         mock_model_instance = Mock()
@@ -272,7 +272,7 @@ class TestRetentionTimeFeature:
         assert "exp_a" not in feature.irt_predictors
 
     @pytest.mark.parametrize("learn_from_missing", [True, False])
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_skipped_integer_experiment_name_is_marked(
         self, mock_koina, learn_from_missing
     ):
@@ -406,7 +406,7 @@ class TestRetentionTimeFeature:
         ):
             feature._select_training_data(metadata, "exp_a")
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_compute_skips_koina_when_no_valid_spectra(self, mock_koina):
         """Do not call Koina when every spectrum is invalid for iRT prediction."""
         mock_model_instance = Mock()
@@ -429,7 +429,7 @@ class TestRetentionTimeFeature:
         mock_model_instance.predict.assert_not_called()
         assert dataset.metadata["irt_error"].tolist() == [0.0, 0.0]
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_skipped_experiments_reset_between_prepare_calls(self, mock_koina):
         """Stale skipped experiments must not affect a later file with the same name."""
         mock_model_instance = Mock()
@@ -524,7 +524,7 @@ class TestRetentionTimeFeature:
         assert sufficient_dataset.metadata["irt_error"].notna().all()
         assert sufficient_dataset.metadata["predicted iRT"].notna().all()
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_compute_imputes_skipped_global_regressor(self, mock_koina):
         """Test global skipped iRT fits are imputed when experiment_name is absent."""
         mock_model_instance = Mock()
@@ -561,7 +561,7 @@ class TestRetentionTimeFeature:
         assert dataset.metadata["iRT"].isna().all()
         assert dataset.metadata["predicted iRT"].isna().all()
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_compute_with_mock(
         self, mock_koina, retention_time_feature, sample_dataset_with_rt
     ):
@@ -644,9 +644,7 @@ class TestRetentionTimeFeature:
         reg.fit([[1], [2]], [2, 4])
         retention_time_feature.irt_predictors["__global__"] = reg
 
-        with patch(
-            "winnow.calibration.features.retention_time.koinapy.Koina"
-        ) as mock_koina:
+        with patch("winnow.calibration.features.utils.koinapy.Koina") as mock_koina:
             mock_model = mock_koina.return_value
             mock_model.model_inputs = ["peptide_sequences"]
             mock_model.predict = mock_prosit_predict
@@ -715,7 +713,7 @@ class TestRetentionTimeFeature:
         assert restored.train_fraction == 0.5
         assert restored.min_train_points == 2
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_legacy_pickle_state_backfills_min_train_points(self, mock_koina):
         """Test old pickled RetentionTimeFeature state restores current defaults."""
         mock_model_instance = Mock()
@@ -775,7 +773,7 @@ class TestRetentionTimeFeature:
 
         assert "exp_a" in feature.irt_predictors
 
-    @patch("winnow.calibration.features.retention_time.koinapy.Koina")
+    @patch("winnow.calibration.features.utils.koinapy.Koina")
     def test_prepare_warns_on_low_peptide_diversity(self, mock_koina):
         """Test warning when unique peptides are below min_train_points but PSM count is not."""
         mock_model_instance = Mock()

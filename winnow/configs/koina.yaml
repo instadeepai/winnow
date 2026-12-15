@@ -1,10 +1,16 @@
 # --- Koina model configuration ---
 # Shared by train, compute-features, predict, and diagnose-calibration.
 # Intensity/iRT features interpolate ${koina.*} at train time; at inference the
-# checkpoint restores feature params and only input_constants / input_columns
-# are merged from this block (see winnow predict).
+# checkpoint restores feature params and only the runtime-only keys are merged
+# from this block (see winnow predict): server_url, ssl, input_constants and
+# input_columns. None of those four is saved in a checkpoint.
 
 koina:
+  # Inference server. Override to e.g. `localhost:8500` with `ssl: false` when running
+  # a self-hosted Koina/Triton instance; the default is the public endpoint.
+  server_url: koina.wilhelmlab.org:443
+  ssl: true
+
   # Model names
   intensity_model: Prosit_2025_intensity_22PTM
   irt_model: Prosit_2025_irt_22PTM
