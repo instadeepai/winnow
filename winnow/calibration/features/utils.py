@@ -19,12 +19,14 @@ from typing import (
     Literal,
 )
 import bisect
+import koinapy
 import numpy as np
 import pandas as pd
 
 from winnow.datasets.calibration_dataset import CalibrationDataset
 from winnow.calibration.features.constants import (
     CARBON_ISOTOPE_MASS_SHIFT,
+    DEFAULT_KOINA_SERVER_URL,
     VALID_INTENSITY_MODEL_PROVIDERS,
     XCORR_BIN_SIZE,
     XCORR_BIN_OFFSET,
@@ -81,6 +83,34 @@ class IonIdentificationResult(NamedTuple):
             "result.max_ion_gap, result.b_y_intensity_ratio, "
             "result.spectral_angle, and result.xcorr."
         )
+
+
+def build_koina_client(
+    model_name: str,
+    server_url: Optional[str] = None,
+    ssl: bool = True,
+) -> koinapy.Koina:
+    """Build a Koina client for a model, defaulting to the public endpoint.
+
+    Every Koina-backed feature goes through this, so where requests are sent and
+    whether they are encrypted is decided in one place.
+
+    Args:
+        model_name: Name of the Koina model to query.
+        server_url: A self-hosted Koina endpoint as `host:port`. None sends the
+            requests to the public endpoint at `DEFAULT_KOINA_SERVER_URL`.
+        ssl: Whether to use TLS. The public endpoint requires it; a self-hosted
+            Triton usually serves gRPC without it, so the two settings travel
+            together.
+
+    Returns:
+        A `koinapy.Koina` client bound to that server.
+    """
+    return koinapy.Koina(
+        model_name,
+        server_url=server_url or DEFAULT_KOINA_SERVER_URL,
+        ssl=ssl,
+    )
 
 
 def validate_intensity_model_name(intensity_model_name: str) -> None:

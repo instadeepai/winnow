@@ -71,6 +71,8 @@ class MockKoinaFeature(MockCalibrationFeature):
         super().__init__("mock_koina", ["kcol"])
         self.model_input_constants = {"collision_energies": 20}
         self.model_input_columns = {"fragmentation_types": "frag_col"}
+        self.koina_server_url = None
+        self.koina_ssl = True
 
 
 class DeterministicMockFeature(MockCalibrationFeature):
@@ -306,6 +308,41 @@ class TestProbabilityCalibrator:
         assert calibrator.seed == 123
         assert calibrator.val_early_stopping_max_psms is None
         assert calibrator.val_subsample_seed is None
+
+    def test_apply_koina_server_overrides(self):
+        """Inference-time Koina server overrides reach every Koina-using feature."""
+        calibrator = ProbabilityCalibrator()
+        calibrator.add_feature(MockKoinaFeature())
+        calibrator.apply_koina_server_overrides(server_url="localhost:8500", ssl=False)
+        feat = calibrator.feature_dict["mock_koina"]
+        assert feat.koina_server_url == "localhost:8500"
+        assert feat.koina_ssl is False
+
+    def test_apply_koina_server_overrides_is_a_noop_when_unset(self):
+        """Passing neither value leaves the feature untouched."""
+        calibrator = ProbabilityCalibrator()
+        calibrator.add_feature(MockKoinaFeature())
+        calibrator.apply_koina_server_overrides()
+        feat = calibrator.feature_dict["mock_koina"]
+        assert feat.koina_server_url is None
+        assert feat.koina_ssl is True
+
+    def test_apply_koina_server_overrides_accepts_one_value(self):
+        """Only the supplied value changes; the other keeps its current setting."""
+        calibrator = ProbabilityCalibrator()
+        calibrator.add_feature(MockKoinaFeature())
+        calibrator.apply_koina_server_overrides(server_url="localhost:8500")
+        feat = calibrator.feature_dict["mock_koina"]
+        assert feat.koina_server_url == "localhost:8500"
+        assert feat.koina_ssl is True
+
+    def test_apply_koina_server_overrides_skips_non_koina_features(self):
+        """Features without Koina attributes are left alone rather than raising."""
+        calibrator = ProbabilityCalibrator()
+        calibrator.add_feature(MockCalibrationFeature("plain", ["c"]))
+        calibrator.apply_koina_server_overrides(server_url="localhost:8500", ssl=False)
+        feat = calibrator.feature_dict["plain"]
+        assert not hasattr(feat, "koina_server_url")
 
     def test_apply_koina_model_input_overrides(self):
         """Inference-time Koina constant/column overrides merge into features."""
@@ -970,6 +1007,8 @@ class TestProbabilityCalibrator:
             mz_tolerance_unit="da",
             model_input_constants={"collision_energies": 27},
             model_input_columns={"fragmentation_types": "frag_type"},
+            koina_server_url="localhost:8500",
+            koina_ssl=False,
         )
         calibrator.add_feature(feature)
         train_ds = self._feature_dataset_with_width(
@@ -1017,6 +1056,36 @@ class TestProbabilityCalibrator:
         feat = loaded.feature_dict["Fragment Match Features"]
         assert feat.model_input_constants is None
         assert feat.model_input_columns is None
+
+    def test_load_strips_a_baked_in_koina_server(self, tmp_path):
+        """A checkpoint naming a Koina server must not send this run's peptides there.
+
+        Where Koina is reached is a property of the machine, not of the model, so a
+        calibrator trained against a self-hosted server has to come back on the public
+        endpoint until this run says otherwise.
+        """
+        calibrator = ProbabilityCalibrator(max_epochs=2, hidden_dims=(8,), seed=42)
+        feature = FragmentMatchFeatures(mz_tolerance=0.02, mz_tolerance_unit="da")
+        calibrator.add_feature(feature)
+        train_ds = self._feature_dataset_with_width(
+            1 + len(feature.columns), columns=list(feature.columns)
+        )
+        calibrator.fit_from_features(train_ds)
+        ProbabilityCalibrator.save(calibrator, tmp_path / "server_model")
+
+        with open(tmp_path / "server_model" / "config.json") as f:
+            config = json.load(f)
+        config["features"]["Fragment Match Features"]["koina_server_url"] = (
+            "someone-elses-host:8500"
+        )
+        config["features"]["Fragment Match Features"]["koina_ssl"] = False
+        with open(tmp_path / "server_model" / "config.json", "w") as f:
+            json.dump(config, f, indent=2)
+
+        loaded = ProbabilityCalibrator.load(tmp_path / "server_model")
+        feat = loaded.feature_dict["Fragment Match Features"]
+        assert feat.koina_server_url is None
+        assert feat.koina_ssl is True
 
     def test_save_load_roundtrip(self, tmp_path):
         """Test that save/load produces a working calibrator with correct config."""

@@ -30,10 +30,14 @@ def test_strip_runtime_keys_from_feature_config():
         "mz_tolerance": 0.02,
         "model_input_constants": {"collision_energies": 27},
         "model_input_columns": {"fragmentation_types": "frag_type"},
+        "koina_server_url": "localhost:8500",
+        "koina_ssl": False,
     }
     stripped = strip_runtime_keys_from_feature_config(cfg)
     assert "model_input_constants" not in stripped
     assert "model_input_columns" not in stripped
+    assert "koina_server_url" not in stripped
+    assert "koina_ssl" not in stripped
     assert stripped["mz_tolerance"] == 0.02
 
 
