@@ -1,6 +1,7 @@
 """Unit tests for winnow calibration feature utility functions."""
 
 import pytest
+import numpy as np
 import pandas as pd
 from typing import Optional
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from winnow.calibration.features.utils import (
     IonIdentificationResult,
     find_matching_ions,
     compute_ion_identifications,
+    format_intensity_prediction_outputs,
     validate_model_input_params,
     resolve_model_inputs,
     compute_longest_ion_series,
@@ -964,6 +966,16 @@ class TestSpectrumMatchQualityFunctions:
         angle = compute_spectral_angle([], [])
         assert angle == 0.0
 
+    def test_compute_spectral_angle_accepts_arrays(self):
+        """Theoretical intensities arrive as an array from format_intensity_prediction_outputs."""
+        angle = compute_spectral_angle(np.array([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0])
+        assert angle == pytest.approx(1.0)
+
+    def test_compute_spectral_angle_empty_arrays(self):
+        """Test normalised spectral angle with empty arrays."""
+        angle = compute_spectral_angle(np.array([]), np.array([]))
+        assert angle == 0.0
+
     def test_compute_spectral_angle_length_mismatch_raises(self):
         """Test that normalised spectral angle mismatched lengths raise ValueError."""
         theoretical = [1.0, 2.0, 3.0]
@@ -1082,3 +1094,103 @@ class TestXcorr:
         """A single observed peak matching a single theoretical ion should score positive."""
         score = compute_xcorr([300.0], [5000.0], [300.0])
         assert score > 0.0
+
+
+class TestFormatIntensityPredictionOutputs:
+    """Tests for grouping per-ion Koina output into one row per peptide."""
+
+    @staticmethod
+    def _predictions(groups: dict) -> pd.DataFrame:
+        """Build a per-ion frame from {spectrum_id: [(mz, intensity, annotation), ...]}."""
+        rows = []
+        for spectrum_id, ions in groups.items():
+            for mz, intensity, annotation in ions:
+                rows.append(
+                    {
+                        "peptide_sequences": f"PEP{spectrum_id}",
+                        "precursor_charges": 2,
+                        "collision_energies": 0.3,
+                        "intensities": intensity,
+                        "mz": mz,
+                        "annotation": annotation,
+                    }
+                )
+        index = [s for s, ions in groups.items() for _ in ions]
+        return pd.DataFrame(rows, index=index)
+
+    def test_one_row_per_peptide_sorted_by_mz(self):
+        """Each group becomes one row whose ion columns are ordered by m/z."""
+        predictions = self._predictions(
+            {"s1": [(300.0, 0.3, "y3+1"), (100.0, 0.1, "y1+1"), (200.0, 0.2, "y2+1")]}
+        )
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        assert list(result.index) == ["s1"]
+        assert result.index.name == "spectrum_id_col"
+        assert result.loc["s1", "mz"].tolist() == [100.0, 200.0, 300.0]
+        assert result.loc["s1", "intensities"].tolist() == [0.1, 0.2, 0.3]
+        assert result.loc["s1", "annotation"].tolist() == ["y1+1", "y2+1", "y3+1"]
+
+    def test_ion_columns_are_arrays(self):
+        """The three per-ion columns hold arrays, not lists, so they share one buffer."""
+        predictions = self._predictions({"s1": [(100.0, 0.1, "y1+1")]})
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        for column in ("intensities", "mz", "annotation"):
+            assert isinstance(result.loc["s1", column], np.ndarray)
+
+    def test_groups_are_independent_and_key_sorted(self):
+        """Groups of unequal size keep their own ions, indexed by sorted spectrum id."""
+        predictions = self._predictions(
+            {
+                "s2": [(200.0, 0.2, "y2+1"), (100.0, 0.1, "y1+1")],
+                "s1": [(300.0, 0.9, "y3+1")],
+            }
+        )
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        assert list(result.index) == ["s1", "s2"]
+        assert result.loc["s1", "mz"].tolist() == [300.0]
+        assert result.loc["s2", "mz"].tolist() == [100.0, 200.0]
+        assert result.loc["s2", "annotation"].tolist() == ["y1+1", "y2+1"]
+
+    def test_equal_sized_groups_stay_one_array_per_row(self):
+        """Equal group sizes must not collapse into a single two-dimensional column."""
+        predictions = self._predictions(
+            {
+                "s1": [(200.0, 0.2, "y2+1"), (100.0, 0.1, "y1+1")],
+                "s2": [(400.0, 0.4, "y4+1"), (300.0, 0.3, "y3+1")],
+            }
+        )
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        assert result["mz"].shape == (2,)
+        assert result.loc["s1", "mz"].tolist() == [100.0, 200.0]
+        assert result.loc["s2", "mz"].tolist() == [300.0, 400.0]
+
+    def test_scalar_columns_take_the_group_value(self):
+        """Columns constant within a group are carried through unchanged."""
+        predictions = self._predictions(
+            {"s1": [(200.0, 0.2, "y2+1"), (100.0, 0.1, "y1+1")]}
+        )
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        assert result.loc["s1", "peptide_sequences"] == "PEPs1"
+        assert result.loc["s1", "precursor_charges"] == 2
+        assert result.loc["s1", "collision_energies"] == pytest.approx(0.3)
+
+    def test_tied_mz_keeps_the_order_koina_returned(self):
+        """Ions of equal m/z keep their incoming order, so the sort is reproducible."""
+        predictions = self._predictions(
+            {"s1": [(100.0, 0.1, "y1+1"), (100.0, 0.2, "y2+1"), (100.0, 0.3, "y3+1")]}
+        )
+
+        result = format_intensity_prediction_outputs(predictions)
+
+        assert result.loc["s1", "annotation"].tolist() == ["y1+1", "y2+1", "y3+1"]
+        assert result.loc["s1", "intensities"].tolist() == [0.1, 0.2, 0.3]
