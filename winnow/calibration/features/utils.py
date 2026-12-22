@@ -487,9 +487,15 @@ def find_matching_ions(
             # No match - record 0.0 for aligned list
             aligned_m0_intensities.append(0.0)
 
+    match_rate = num_matches / len(source_mz) if len(source_mz) > 0 else 0.0
+    match_intensity = (
+        matched_target_intensity / total_target_intensity
+        if total_target_intensity > 0
+        else 0.0
+    )
     return IonMatchResult(
-        num_matches / len(source_mz),
-        matched_target_intensity / total_target_intensity,
+        match_rate,
+        match_intensity,
         matched_ion_annotations,
         matched_ion_mz,
         matched_ion_intensities_incl_isotopic_env,
