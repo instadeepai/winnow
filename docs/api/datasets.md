@@ -241,7 +241,7 @@ Loading also raises a `ValueError` if:
 - `spectrum_id` is missing from the predictions or spectrum data.
 - `spectrum_id` values are not unique in the spectrum data.
 
-MZTab additionally raises if `spectra_ref` cannot be parsed (expected form `ms_run[k]:index=N`).
+MZTab additionally raises if `spectra_ref` cannot be parsed (expected form `ms_run[k]:index=N`). It also raises if the MGF `precursor_mz` and the mzTab `exp_mass_to_charge` of any joined row differ by more than `1e-3`, which usually means that the MGF was regenerated after sequencing.
 $\pi$-PrimeNovo additionally raises if MGF `TITLE` values are missing or not unique within the file, or if a TSV `label` yields a `spectrum_id` absent from the MGF.
 
 ##### InstaNovo: join on `spectrum_id`

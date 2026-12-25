@@ -6,6 +6,9 @@ PSM rows are joined to spectrum parquet/ipc/MGF rows on ``spectrum_id`` in
 ``{experiment_name}:{index}`` form. ``experiment_name`` is the spectrum file
 stem; ``index`` is parsed from ``spectra_ref`` (``ms_run[k]:index=N``).
 Spectrum row ``N`` in file order must correspond to ``index=N`` in the mzTab file.
+When both ``precursor_mz`` and ``exp_mass_to_charge`` are present, the join is
+verified against precursor m/z agreement to catch silently misaligned spectrum
+files.
 
 Candidate ranking
 ~~~~~~~~~~~~~~~~~
@@ -52,6 +55,7 @@ class MZTabDatasetLoader(DatasetLoader):
     """Load calibration data from mzTab PSM tables and spectrum files."""
 
     _LOG_PROB_EPSILON = 1e-10
+    _PRECURSOR_MZ_TOLERANCE = 1e-3
     _CASANOVO_CV = "MS:1003281"
     _CASANOVO_PSM_SCORE_MIN = -1.0
     _CASANOVO_PSM_SCORE_MAX = 1.0
@@ -292,6 +296,55 @@ class MZTabDatasetLoader(DatasetLoader):
                 f"{examples}"
             )
 
+    @staticmethod
+    def _validate_joined_precursor_mz(merged: pl.DataFrame) -> None:
+        """Raise if joined PSM exp_mass_to_charge disagrees with spectrum precursor_mz."""
+        if (
+            "precursor_mz" not in merged.columns
+            or "exp_mass_to_charge" not in merged.columns
+        ):
+            return
+
+        comparable = merged.select(
+            pl.col("spectrum_id"),
+            pl.col("precursor_mz").cast(pl.Float64, strict=False).alias("_spec_mz"),
+            pl.col("exp_mass_to_charge")
+            .cast(pl.Float64, strict=False)
+            .alias("_psm_mz"),
+        ).filter(
+            pl.col("_spec_mz").is_not_null()
+            & pl.col("_spec_mz").is_finite()
+            & pl.col("_psm_mz").is_not_null()
+            & pl.col("_psm_mz").is_finite()
+        )
+        if len(comparable) == 0:
+            return
+
+        tol = MZTabDatasetLoader._PRECURSOR_MZ_TOLERANCE
+        mismatches = comparable.with_columns(
+            (pl.col("_spec_mz") - pl.col("_psm_mz")).abs().alias("_mz_diff")
+        ).filter(pl.col("_mz_diff") > tol)
+        if len(mismatches) == 0:
+            return
+
+        n_compared = len(comparable)
+        n_mismatched = len(mismatches)
+        mismatch_pct = 100.0 * n_mismatched / n_compared
+        max_diff = float(mismatches.get_column("_mz_diff").to_numpy().max())
+        examples = [
+            (row["spectrum_id"], row["_psm_mz"], row["_spec_mz"])
+            for row in mismatches.head(5).iter_rows(named=True)
+        ]
+        raise ValueError(
+            "Joined mzTab PSMs and spectrum rows disagree on precursor m/z "
+            f"(exp_mass_to_charge vs precursor_mz) for {n_mismatched}/{n_compared} "
+            f"({mismatch_pct:.2f}%) rows beyond tolerance {tol:g} "
+            f"(max abs diff {max_diff:.6g}). This usually means the spectrum file "
+            "row order no longer matches mzTab spectra_ref indices (e.g. a "
+            "regenerated, filtered or re-sorted MGF). Examples "
+            f"(spectrum_id, exp_mass_to_charge, precursor_mz): {examples}"
+        )
+
     def load(
         self, *, data_path: Path, predictions_path: Optional[Path] = None, **kwargs: Any
     ) -> CalibrationDataset:
@@ -314,8 +367,9 @@ class MZTabDatasetLoader(DatasetLoader):
                 ``spectra_ref`` cannot be parsed, ``load_beams=True`` is set for
                 non-Casanovo mzTab, Casanovo PSM or token scores are outside their
                 expected ranges, spectrum ``spectrum_id`` values are missing or
-                not unique, or predictions reference spectrum IDs with no match
-                in the spectrum data.
+                not unique, predictions reference spectrum IDs with no match
+                in the spectrum data, or joined PSM ``exp_mass_to_charge`` values
+                disagree with spectrum ``precursor_mz`` beyond tolerance.
         """
         if predictions_path is None:
             raise ValueError("predictions_path is required for MZTabDatasetLoader")
@@ -508,6 +562,8 @@ class MZTabDatasetLoader(DatasetLoader):
         if "index" in spectrum_data.columns:
             spectrum_data = spectrum_data.drop("index")
         self._validate_join_keys(spectrum_data, predictions)
-        return spectrum_data.join(predictions, on="spectrum_id", how="inner").sort(
+        merged = spectrum_data.join(predictions, on="spectrum_id", how="inner").sort(
             "index"
         )
+        self._validate_joined_precursor_mz(merged)
+        return merged
